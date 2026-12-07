@@ -1,0 +1,11 @@
+# CPU-only PyTorch (much smaller; free hosting has no GPU)
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch>=2.3
+torchvision>=0.18
+rfdetr>=1.13
+supervision>=0.25
+opencv-python-headless>=4.9
+shapely>=2.0
+pillow>=10
+numpy>=1.26
+streamlit>=1.40
