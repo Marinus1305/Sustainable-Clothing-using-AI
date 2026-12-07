@@ -1,16 +1,47 @@
 """Garment upcycling web app (Streamlit). Upload front + back photos of a garment (A4 sheet in each),
 get ranked upcycling ideas with reasons, 3D previews, cutting layouts and sewing guides."""
+import hashlib
+import importlib.util
 import os
+import shutil
+import sys
 import tempfile
 import urllib.request
+import zipfile
 from pathlib import Path
 
 import streamlit as st
 
-from upcycle import run
+HERE = Path(__file__).resolve().parent
 
-HERE = Path(__file__).parent
-CKPT = HERE / 'checkpoint_best_ema.pth'
+# Keep the repo folder OFF the import path: a file called profile.py there would otherwise
+# hide Python's built-in 'profile' module and break other libraries.
+sys.path[:] = [p for p in sys.path if Path(p or '.').resolve() != HERE]
+
+
+def _find(*names):
+    """First existing file among names, looked up next to this script and in sub-folders."""
+    for n in names:
+        for c in (HERE / n, HERE / 'upcycle' / n, HERE / 'examples' / n, HERE / 'model_parts' / n):
+            if c.is_file():
+                return c
+    return None
+
+
+def _load_pipeline():
+    path = _find('pipeline.py', 'upcycle.py')
+    if path is None:
+        st.error('pipeline.py not found in the repository. Upload pipeline.py next to streamlit_app.py.')
+        st.stop()
+    spec = importlib.util.spec_from_file_location('upcycle_pipeline', path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.run
+
+
+run = _load_pipeline()
+EX_FRONT = _find('example_front.jpeg', 'front.jpeg')
+EX_BACK = _find('example_back.jpeg', 'back.jpeg')
 
 st.set_page_config(page_title='Garment Upcycling Ideas', page_icon='♻️', layout='wide')
 
@@ -22,20 +53,60 @@ def _secret(name):
         return os.environ.get(name)
 
 
-@st.cache_resource(show_spinner='Downloading the segmentation model (first start only)…')
+def _writable_dir():
+    try:
+        t = HERE / '.write_test'
+        t.write_text('x')
+        t.unlink()
+        return HERE
+    except OSError:
+        return Path(tempfile.gettempdir())
+
+
+@st.cache_resource(show_spinner='Preparing the segmentation model (first start only)…')
 def get_checkpoint():
-    """The 128 MB model is too big for a normal GitHub file: it is attached to a GitHub Release and
-    downloaded once. Set CHECKPOINT_URL in the app's secrets (or keep the file next to this script)."""
-    if CKPT.exists() and CKPT.stat().st_size > 1_000_000:
-        return CKPT
+    """The 128 MB model is too big for one GitHub file, so it is stored as parts
+    (checkpoint_best_ema.pth.part_a, part_b, ...) and joined here once."""
+    full = _find('checkpoint_best_ema.pth')
+    if full and full.stat().st_size > 1_000_000:
+        return full
+    ckpt = _writable_dir() / 'checkpoint_best_ema.pth'
+    if ckpt.exists() and ckpt.stat().st_size > 1_000_000:
+        return ckpt
+    parts = sorted({p for d in (HERE, HERE / 'model_parts', HERE / 'upcycle')
+                    for p in d.glob('checkpoint_best_ema.pth.part_*')}, key=lambda p: p.name)
+    if parts:
+        tmp = ckpt.with_suffix('.tmp')
+        h = hashlib.sha256()
+        with open(tmp, 'wb') as dst:
+            for p in parts:
+                data = p.read_bytes()
+                h.update(data)
+                dst.write(data)
+        sha_file = _find('model_sha256.txt', 'SHA256')
+        expected = sha_file.read_text().strip() if sha_file else None
+        if (expected and h.hexdigest() != expected) or tmp.stat().st_size < 100_000_000:
+            tmp.unlink()
+            st.error(f'The model parts are incomplete ({len(parts)} found: {[p.name for p in parts]}). '
+                     'Upload ALL checkpoint_best_ema.pth.part_* files (and model_sha256.txt).')
+            st.stop()
+        tmp.replace(ckpt)
+        return ckpt
     url = _secret('CHECKPOINT_URL')
     if not url:
-        st.error('Model not found. Add CHECKPOINT_URL (link to checkpoint_best_ema.pth) in the app secrets.')
+        st.error('Model not found. Upload the checkpoint_best_ema.pth.part_a … part_g files to the repository.')
         st.stop()
-    tmp = CKPT.with_suffix('.part')
+    tmp = ckpt.with_suffix('.tmp')
     urllib.request.urlretrieve(url, tmp)
-    tmp.replace(CKPT)
-    return CKPT
+    if zipfile.is_zipfile(tmp):
+        with zipfile.ZipFile(tmp) as z:
+            name = next(n for n in z.namelist() if n.endswith('.pth'))
+            with z.open(name) as src, open(ckpt, 'wb') as dst:
+                shutil.copyfileobj(src, dst)
+        tmp.unlink()
+    else:
+        tmp.replace(ckpt)
+    return ckpt
 
 
 def _save(upload, folder, name):
@@ -53,7 +124,7 @@ c1, c2 = st.columns(2)
 front_up = c1.file_uploader('Front photo (with A4 sheet)', type=['jpg', 'jpeg', 'png', 'webp'])
 back_up = c2.file_uploader('Back photo (optional, with A4 sheet)', type=['jpg', 'jpeg', 'png', 'webp'])
 use_example = st.checkbox('Use the test pair instead (synthetic striped top with a stain, a hole and a bleach spot)',
-                          value=front_up is None)
+                          value=front_up is None and EX_FRONT is not None, disabled=EX_FRONT is None)
 s1, s2, s3 = st.columns(3)
 skill = s1.selectbox('Sewing skill', ['beginner', 'intermediate', 'advanced'])
 stripes = s2.checkbox('Keep stripes/pattern direction', value=True)
@@ -62,7 +133,10 @@ n_ideas = s3.slider('Number of ideas', 3, 10, 8)
 if st.button('Find upcycling ideas', type='primary'):
     tmp = tempfile.mkdtemp(prefix='uploads_')
     if use_example or front_up is None:
-        front, back = HERE / 'examples/front.jpeg', HERE / 'examples/back.jpeg'
+        if EX_FRONT is None:
+            st.error('Please upload a front photo.')
+            st.stop()
+        front, back = EX_FRONT, EX_BACK
     else:
         front = _save(front_up, tmp, 'front')
         back = _save(back_up, tmp, 'back') if back_up else None

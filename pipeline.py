@@ -1,6 +1,6 @@
 """Run the whole upcycling pipeline (same code as the Kaggle notebook) for one front/back photo pair.
 
-Each stage file in ./stages is one notebook cell; they run in order in a shared namespace,
+Each stage file (segment.py, previews.py, ...) is one notebook cell; they run in order in a shared namespace,
 exactly like a notebook kernel, inside a fresh working folder per request.
 """
 import contextlib
@@ -13,7 +13,18 @@ from pathlib import Path
 from PIL import Image, ImageOps
 
 STAGES = ['segment', 'previews', 'fabric', 'profile', 'ideas', 'run']
-STAGE_DIR = Path(__file__).parent / 'stages'
+HERE = Path(__file__).resolve().parent
+
+
+def stage_file(name):
+    """Find a stage file in any layout: stages/segment.py, segment.py or stage_segment.py
+    (next to this file, in a stages/ or upcycle/stages/ folder)."""
+    for d in (HERE / 'stages', HERE, HERE / 'upcycle' / 'stages', HERE.parent / 'stages'):
+        for fn in (f'{name}.py', f'stage_{name}.py'):
+            if (d / fn).is_file():
+                return d / fn
+    raise FileNotFoundError(f"Stage file '{name}.py' not found next to pipeline.py. Upload all stage files: "
+                            + ', '.join(f'{s}.py' for s in STAGES))
 _MODEL_CACHE = {}                      # RF-DETR is loaded once and reused across requests
 MAX_SIDE = 2000                        # photos are downscaled to this (scale is measured per photo, so sizes stay correct)
 
@@ -38,7 +49,7 @@ def run(front, back=None, checkpoint='checkpoint_best_ema.pth', overrides=None, 
         if 'back' not in views:
             print('WARNING: no back photo -> back panel ASSUMED identical to the front.')
         for name in STAGES:
-            code = (STAGE_DIR / f'{name}.py').read_text(encoding='utf-8')
+            code = stage_file(name).read_text(encoding='utf-8')
             exec(compile(code, f'stage_{name}', 'exec'), ns)
 
     out = ns['OUT']
