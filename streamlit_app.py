@@ -147,38 +147,71 @@ if st.button('Find upcycling ideas', type='primary'):
 
 r = st.session_state.get('result')
 if r:
-    P, out = r['profile'], r['out_dir']
+    P, out, F = r['profile'], r['out_dir'], r.get('fabric', {})
     st.subheader('What the system sees')
     st.markdown(f"**Garment:** {P['garment_type']} · **fabric:** {P['fabric_kind']} · **look:** {P['fabric_description']}  \n"
-                f"**Reusable parts:** {', '.join(P['features']) or 'none'} · **usable fabric:** {P['usable_cm2']} cm² · "
-                f"**scale confidence:** {P['scale_confidence']}  \n**Defect spots:** {P['defect_spots']}")
+                f"**Reusable parts:** {', '.join(P['features']) or 'none'} · **scale confidence:** {P['scale_confidence']}")
     if not P['back_photo']:
         st.warning('No back photo: the back was assumed to look like the front.')
 
-    st.subheader('Ideas for this garment')
-    st.dataframe([dict(rank=s['rank'], idea=s['product'], status=s['status'].replace('_', ' ').lower(),
-                       why='; '.join(s['why']), note=s.get('note', '')) for s in r['selected']],
-                 hide_index=True, width='stretch')
-    if r['mix']:
-        st.success(f"Best mix from this one garment: {' + '.join(r['mix']['products'])} → "
-                   f"{r['mix']['utilisation_pct']}% of the usable fabric")
+    # ---------------- feasibility in numbers ----------------
+    st.subheader('Feasibility – how much fabric there is')
+    garment = F.get('garment_cm2')
+    defects = F.get('defects_cm2', sum(p['defects_cm2'] for p in P['panels'].values()))
+    usable = P['usable_cm2']
+    m = st.columns(5)
+    m[0].metric('Total garment area', f"{garment:,.0f} cm²" if garment else '–')
+    m[1].metric('Usable clean fabric', f"{usable:,.0f} cm²",
+                f"{100 * usable / garment:.0f}% of the garment" if garment else None, delta_color='off')
+    m[2].metric('Stains / holes', f"{sum(P['defect_spots'].values())} spots", f"{defects:,.0f} cm² avoided", delta_color='off')
+    if P['sleeves']:
+        m[3].metric('Sleeves', f"{len(P['sleeves'])} × {P['sleeves'][0]['length_cm']:.0f} cm",
+                    f"{P['sleeves'][0]['width_flat_cm']:.0f} cm wide (flat)", delta_color='off')
+    big = max(P['panels'].values(), key=lambda p: p['largest_clean_rect_cm'][0] * p['largest_clean_rect_cm'][1])
+    m[4].metric('Largest clean rectangle', f"{big['largest_clean_rect_cm'][0]:.0f} × {big['largest_clean_rect_cm'][1]:.0f} cm")
+    st.dataframe([{'panel': n + (' (assumed)' if p['assumed'] else ''), 'usable cm²': p['usable_cm2'],
+                   'defects cm²': p['defects_cm2'], 'stain/hole spots': P['defect_spots'].get(n, 0),
+                   'largest clean rectangle (cm)': f"{p['largest_clean_rect_cm'][0]} × {p['largest_clean_rect_cm'][1]}"}
+                  for n, p in P['panels'].items()], hide_index=True, width='stretch')
 
-    t1, t2, t3, t4, t5 = st.tabs(['3D previews', 'Cutting layouts', 'Usable fabric', 'Sewing guides', 'Download / log'])
+    st.subheader('Ideas for this garment')
+    st.dataframe([{'#': s['rank'], 'idea': s['product'], 'status': s['status'].replace('_', ' ').lower(),
+                   'fabric needed (cm²)': round(s['fabric_used_cm2']),
+                   '% of usable': s['utilisation_pct'], 'left over (cm²)': round(s['waste_cm2']),
+                   'copies that fit': s['copies_fit'], 'size margin': f"{s['size_margin']:.2f}×",
+                   'score': round(s.get('idea_score', 0)), 'why': '; '.join(s['why'])}
+                  for s in r['selected']], hide_index=True, width='stretch',
+                 column_config={'% of usable': st.column_config.ProgressColumn('% of usable', min_value=0, max_value=100,
+                                                                               format='%.1f%%')})
+    if r['mix']:
+        mx = r['mix']
+        st.success(f"**Best mix from this one garment:** {' + '.join(mx['products'])}  \n"
+                   f"uses **{mx['fabric_used_cm2']:,.0f} cm²** of {usable:,.0f} cm² usable "
+                   f"(**{mx['utilisation_pct']}%**) · **{mx['waste_cm2']:,.0f} cm²** left over for scrunchies / stuffing")
+
+    t1, t2, t3, t4 = st.tabs(['✂️ Sewing sheets', '3D previews', 'Usable fabric', 'Download / log'])
     with t1:
+        st.caption('Each sheet combines the cutting layout on your photos, the numbered pattern pieces to scale '
+                   '(with sizes, seam lines and hem placement) and the sewing steps.')
+        for s in r['selected']:
+            with st.expander(f"#{s['rank']} {s['product']} – {s['fabric_used_cm2']:,.0f} cm² · "
+                             f"{s['utilisation_pct']}% of usable fabric", expanded=s['rank'] == 1):
+                sheet = out / s.get('sewing_sheet', '')
+                if s.get('sewing_sheet') and sheet.exists():
+                    st.image(str(sheet), width='stretch')
+                    st.download_button('Download this sewing sheet (PNG)', sheet.read_bytes(), file_name=sheet.name,
+                                       mime='image/png', key=f"dl_{s['rank']}")
+                else:
+                    st.image(str(out / s['layout_image']))
+                    st.markdown((out / s['sewing_guide']).read_text(encoding='utf-8'))
+        if r['mix']:
+            st.image(str(out / 'best_mix_layout.png'), caption='Best mix from one garment – all pieces on one layout')
+    with t2:
         cols = st.columns(4)
         for i, s in enumerate(r['selected']):
             cols[i % 4].image(str(out / s['preview']), caption=f"#{s['rank']} {s['product']}")
-    with t2:
-        for s in r['selected']:
-            st.image(str(out / s['layout_image']), caption=f"#{s['rank']} {s['product']} – cutting layout (front | back)")
-        if r['mix']:
-            st.image(str(out / 'best_mix_layout.png'), caption='Best mix from one garment')
     with t3:
         st.image(str(out / 'usable_fabric.png'), caption='Green = usable outline, red = defects')
     with t4:
-        for s in r['selected']:
-            with st.expander(f"#{s['rank']} {s['product']}"):
-                st.markdown((out / s['sewing_guide']).read_text(encoding='utf-8'))
-    with t5:
         st.download_button('Download all results (ZIP)', r['zip'].read_bytes(), file_name='upcycling_results.zip')
         st.code(r['log'][-6000:])

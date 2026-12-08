@@ -5,6 +5,7 @@ exactly like a notebook kernel, inside a fresh working folder per request.
 """
 import contextlib
 import io
+import json
 import shutil
 import tempfile
 import zipfile
@@ -58,8 +59,12 @@ def run(front, back=None, checkpoint='checkpoint_best_ema.pth', overrides=None, 
         for p in out.rglob('*'):
             if p.is_file():
                 z.write(p, arcname=str(p.relative_to(out)))
+    try:
+        report = json.loads((out / 'feasibility_report.json').read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        report = {}
     return dict(profile=ns['PROFILE'], results=ns['RESULTS'], selected=ns['SELECTED'], mix=ns['MIX'],
-                out_dir=out, zip=archive, log=log.getvalue(), workdir=root)
+                fabric=report.get('fabric', {}), out_dir=out, zip=archive, log=log.getvalue(), workdir=root)
 
 
 def cleanup(result):
