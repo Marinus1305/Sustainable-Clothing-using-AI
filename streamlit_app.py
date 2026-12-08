@@ -205,27 +205,7 @@ if r:
     usable=P['usable_cm2']
     garment=F.get('garment_cm2')
     defects=F.get('defects_cm2',sum(p['defects_cm2'] for p in P['panels'].values()))
-    section('02 / The collection','Made possible by your fabric.','Explore your ranked designs, with real fabric requirements and feasibility checks.')
-    if r['mix']:
-        mx=r['mix']
-        st.markdown(f"<div class='rd-mix'><div class='rd-kicker'>Best combination · one garment</div><h3>{escape(' + '.join(mx['products']))}</h3><p>{mx['fabric_used_cm2']:,.0f} cm² used of {usable:,.0f} cm² available · {mx['utilisation_pct']}% utilisation · {mx['waste_cm2']:,.0f} cm² remaining for scrunchies / stuffing</p></div>",unsafe_allow_html=True)
-    for start in range(0,len(r['selected']),3):
-        cols=st.columns(3,gap='medium')
-        for col,s in zip(cols,r['selected'][start:start+3]):
-            with col:
-                with st.container(border=True):
-                    st.markdown(f"<div class='rd-rank'>Design {s['rank']:02d} · {escape(s['status'].replace('_',' '))}</div><div class='rd-card-title'>{escape(s['product'])}</div>",unsafe_allow_html=True)
-                    st.image(str(out/s['preview']),width='stretch')
-                    pct=float(s['utilisation_pct'])
-                    st.markdown(f"**{pct:g}% fabric utilisation**")
-                    st.markdown(f"<div class='rd-bar'><div style='width:{max(0,min(100,pct))}%'></div></div>",unsafe_allow_html=True)
-                    st.write(f"{s['fabric_used_cm2']:,.0f} cm² needed · {s['copies_fit']} copies fit")
-                    with st.expander('Why this works'):
-                        for reason in s['why']: st.write('• '+str(reason))
-                        st.write(f"Remaining: {s['waste_cm2']:,.0f} cm²  ·  Size margin: {s['size_margin']:.2f}×  ·  Score: {round(s.get('idea_score',0))}")
-    with st.expander('Compare all designs in detail'):
-        st.dataframe([{'#':s['rank'],'idea':s['product'],'status':s['status'].replace('_',' ').lower(),'fabric needed (cm²)':round(s['fabric_used_cm2']),'% of usable':s['utilisation_pct'],'left over (cm²)':round(s['waste_cm2']),'copies that fit':s['copies_fit'],'size margin':f"{s['size_margin']:.2f}×",'score':round(s.get('idea_score',0)),'why':'; '.join(s['why'])} for s in r['selected']],hide_index=True,width='stretch',column_config={'% of usable':st.column_config.ProgressColumn('% of usable',min_value=0,max_value=100,format='%.1f%%')})
-    section('03 / The material','Every piece counts.','See the fabric analysis behind your recommendations.')
+    section('02 / The material','Every piece counts.','See the fabric analysis behind your recommendations.')
     a,b=st.columns([1,1],gap='large')
     with a:
         st.image(str(out/'usable_fabric.png'),caption='Green = usable outline · red = defects',width='stretch')
@@ -246,7 +226,7 @@ if r:
             st.metric('Sleeves',f"{len(P['sleeves'])} × {P['sleeves'][0]['length_cm']:.0f} cm",f"{P['sleeves'][0]['width_flat_cm']:.0f} cm wide (flat)",delta_color='off')
     with st.expander('Detailed panel measurements'):
         st.dataframe([{'panel':n+(' (assumed)' if p['assumed'] else ''),'usable cm²':p['usable_cm2'],'defects cm²':p['defects_cm2'],'stain/hole spots':P['defect_spots'].get(n,0),'largest clean rectangle (cm)':f"{p['largest_clean_rect_cm'][0]} × {p['largest_clean_rect_cm'][1]}"} for n,p in P['panels'].items()],hide_index=True,width='stretch')
-    section('04 / The making','From idea to something real.','Cutting layouts, numbered pattern pieces, measurements, seam lines, hems and sewing instructions.')
+    section('03 / The making','From idea to something real.','Cutting layouts, numbered pattern pieces, measurements, seam lines, hems and sewing instructions.')
     for s in r['selected']:
         with st.expander(f"{s['rank']:02d}  /  {s['product']} · {s['fabric_used_cm2']:,.0f} cm² · {s['utilisation_pct']}% of usable fabric",expanded=s['rank']==1):
             sheet=out/s.get('sewing_sheet','')
@@ -259,6 +239,26 @@ if r:
     if r['mix']:
         with st.expander('Best combination · full cutting layout'):
             st.image(str(out/'best_mix_layout.png'),caption='All pieces on one layout')
+    section('04 / The collection','Made possible by your fabric.','Explore your ranked designs, with real fabric requirements and feasibility checks.')
+    if r['mix']:
+        mx=r['mix']
+        st.markdown(f"<div class='rd-mix'><div class='rd-kicker'>Best combination · one garment</div><h3>{escape(' + '.join(mx['products']))}</h3><p>{mx['fabric_used_cm2']:,.0f} cm² used of {usable:,.0f} cm² available · {mx['utilisation_pct']}% utilisation · {mx['waste_cm2']:,.0f} cm² remaining for scrunchies / stuffing</p></div>",unsafe_allow_html=True)
+    for start in range(0,len(r['selected']),3):
+        cols=st.columns(3,gap='medium')
+        for col,s in zip(cols,r['selected'][start:start+3]):
+            with col:
+                with st.container(border=True):
+                    st.markdown(f"<div class='rd-rank'>Design {s['rank']:02d} · {escape(s['status'].replace('_',' '))}</div><div class='rd-card-title'>{escape(s['product'])}</div>",unsafe_allow_html=True)
+                    st.image(str(out/s['preview']),width='stretch')
+                    pct=float(s['utilisation_pct'])
+                    st.markdown(f"**{pct:g}% fabric utilisation**")
+                    st.markdown(f"<div class='rd-bar'><div style='width:{max(0,min(100,pct))}%'></div></div>",unsafe_allow_html=True)
+                    st.write(f"{s['fabric_used_cm2']:,.0f} cm² needed · {s['copies_fit']} copies fit")
+                    with st.expander('Why this works'):
+                        for reason in s['why']: st.write('• '+str(reason))
+                        st.write(f"Remaining: {s['waste_cm2']:,.0f} cm²  ·  Size margin: {s['size_margin']:.2f}×  ·  Score: {round(s.get('idea_score',0))}")
+    with st.expander('Compare all designs in detail'):
+        st.dataframe([{'#':s['rank'],'idea':s['product'],'status':s['status'].replace('_',' ').lower(),'fabric needed (cm²)':round(s['fabric_used_cm2']),'% of usable':s['utilisation_pct'],'left over (cm²)':round(s['waste_cm2']),'copies that fit':s['copies_fit'],'size margin':f"{s['size_margin']:.2f}×",'score':round(s.get('idea_score',0)),'why':'; '.join(s['why'])} for s in r['selected']],hide_index=True,width='stretch',column_config={'% of usable':st.column_config.ProgressColumn('% of usable',min_value=0,max_value=100,format='%.1f%%')})
     section('05 / Take it with you','Your next creation awaits.','Save your designs, cutting layouts and sewing instructions together.')
     st.download_button('Download all results (ZIP)',Path(r['zip']).read_bytes(),file_name='upcycling_results.zip',width='stretch')
     with st.expander('Technical processing log'):
